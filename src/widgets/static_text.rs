@@ -292,6 +292,11 @@ impl ParamText {
     pub fn text_len(&self) -> usize {
         self.inner.text().len()
     }
+
+    /// The current text.
+    pub fn text(&self) -> &str {
+        self.inner.text()
+    }
 }
 
 // P  = {state, state_mut, draw, handle_event, set_state, valid, awaken,
@@ -308,7 +313,13 @@ impl ParamText {
     set_value,
     value
 ))]
-impl View for ParamText {}
+impl View for ParamText {
+    /// A `ParamText` is changed after it is inserted, so its owner must be able
+    /// to reach it again: `group.child_mut(id)` → `as_any_mut` → downcast.
+    fn as_any_mut(&mut self) -> Option<&mut dyn core::any::Any> {
+        Some(self)
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Label
@@ -758,6 +769,21 @@ mod tests {
 
     /// `new` starts with empty text — `text_len` is 0 and the rendered view
     /// shows only fill spaces.
+    #[test]
+    fn param_text_is_reachable_by_downcast_after_insert() {
+        // An owner keeps the id and changes the text later; that needs
+        // `as_any_mut` to reach the concrete type through the trait object.
+        let mut group = crate::view::Group::new(Rect::new(0, 0, 20, 2));
+        let id = group.insert(Box::new(ParamText::new(Rect::new(0, 0, 20, 1))));
+        let pt = group
+            .child_mut(id)
+            .and_then(|v| v.as_any_mut())
+            .and_then(|a| a.downcast_mut::<ParamText>())
+            .expect("ParamText must downcast");
+        pt.set_text("changed");
+        assert_eq!(pt.text(), "changed");
+    }
+
     #[test]
     fn param_text_new_starts_empty() {
         let pt = ParamText::new(Rect::new(0, 0, 6, 1));

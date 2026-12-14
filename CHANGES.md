@@ -15,6 +15,7 @@ into a dated, versioned section.
 ## [Unreleased]
 
 ### New
+- **A `ParamText` can be changed after it is inserted into a dialog.** It now answers `as_any_mut`, so the owner can reach it with `child_mut(id)` and a downcast and call `set_text`; before, the downcast returned nothing and the new text never showed. `ParamText::text` returns the current text.
 
 ### Changed
 
