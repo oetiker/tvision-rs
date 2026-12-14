@@ -137,19 +137,30 @@ pub struct CrosstermBackend {
     caret_size: Option<u8>,
 }
 
-/// Undo the terminal setup: restore the user's caret shape, disable mouse
-/// capture, leave the alternate screen, disable raw mode.  Best-effort and
-/// idempotent — safe to call more than once
+/// Undo the terminal setup: make the caret visible and restore the user's
+/// caret shape, disable mouse capture, leave the alternate screen, disable raw
+/// mode.  Best-effort and idempotent — safe to call more than once
 /// (`Drop`, the panic hook, and the signal thread may each run it).
 fn restore_terminal() {
-    let _ = execute!(
-        io::stdout(),
+    let _ = write_restore_sequence(&mut io::stdout());
+    let _ = disable_raw_mode();
+}
+
+/// The escape sequences that hand the terminal back to the shell.
+///
+/// `Show` comes first: the renderer hides the caret whenever no view owns it
+/// (`set_cursor(None)`), and that hidden state (DECTCEM) is a property of the
+/// terminal, not of the alternate screen, so it would outlive the program and
+/// leave the shell without a visible cursor.
+fn write_restore_sequence(out: &mut impl io::Write) -> io::Result<()> {
+    execute!(
+        out,
+        Show,
         SetCursorStyle::DefaultUserShape,
         DisableBracketedPaste,
         DisableMouseCapture,
         LeaveAlternateScreen
-    );
-    let _ = disable_raw_mode();
+    )
 }
 
 /// Install the process-global restore hooks: the panic hook (always) and the
@@ -716,5 +727,24 @@ fn set_button(buttons: &mut MouseButtons, btn: crossterm::event::MouseButton) {
         crossterm::event::MouseButton::Left => buttons.left = true,
         crossterm::event::MouseButton::Right => buttons.right = true,
         crossterm::event::MouseButton::Middle => buttons.middle = true,
+    }
+}
+
+#[cfg(test)]
+mod restore_tests {
+    use super::write_restore_sequence;
+
+    #[test]
+    fn restore_sequence_shows_the_cursor() {
+        // The renderer hides the caret when no view owns it; the restore must
+        // undo that, or the shell is left without a visible cursor.
+        let mut buf: Vec<u8> = Vec::new();
+        write_restore_sequence(&mut buf).unwrap();
+        let s = String::from_utf8_lossy(&buf);
+        assert!(s.contains("\x1b[?25h"), "DECTCEM show missing: {s:?}");
+        assert!(
+            s.contains("\x1b[?1049l"),
+            "alternate screen not left: {s:?}"
+        );
     }
 }

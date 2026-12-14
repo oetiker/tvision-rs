@@ -19,6 +19,7 @@ into a dated, versioned section.
 ### Changed
 
 ### Fixed
+- **The shell's cursor is visible again after a program quits.** Leaving the program (normally, on a panic, on a signal, or on suspend) left the terminal cursor hidden, so the shell prompt seemed to have no cursor until `tput cnorm` or `reset`. The terminal restore now shows the cursor before it hands the screen back.
 
 ## 0.19.0 - 2026-12-14
 
