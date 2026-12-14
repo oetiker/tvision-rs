@@ -9,7 +9,7 @@ alias the package to `tv`, so import it under that name with Cargo's
 
 ```toml
 [dependencies]
-tv = { package = "tvision-rs", version = "0.18.0" }
+tv = { package = "tvision-rs", version = "0.19.0" }
 ```
 
 To track the development version on `main`, depend on the git repository
@@ -44,7 +44,7 @@ internal rungs, so copy/paste keeps working on capable terminals:
 
 ```toml
 [dependencies]
-tv = { package = "tvision-rs", version = "0.18.0", default-features = false }
+tv = { package = "tvision-rs", version = "0.19.0", default-features = false }
 ```
 
 The git dependency takes the same `default-features = false` key.
