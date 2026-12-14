@@ -151,7 +151,8 @@
 //! [`Command::LIST_ITEM_SELECTED`] (single mode: Space or a double-click chose
 //! the focused row) and [`Command::TABLE_COLUMNS_CHANGED`] (a column resized,
 //! moved, shown or hidden) and [`Command::TABLE_CELL_EDITED`] (a cell editor
-//! stored a new text). Programmatic setters do not broadcast — the caller already
+//! stored a new text) and [`Command::LIST_ITEM_FOCUSED`] (a key, click, drag or
+//! the scroll bar moved the focused row). Programmatic setters do not broadcast — the caller already
 //! knows what it changed.
 //!
 //! # Turbo Vision heritage
@@ -231,6 +232,11 @@ struct TableData {
     cursor: Option<usize>,
     /// Which column separators the table draws (see [`Separators`]).
     separators: Separators,
+    /// The table's own id, recorded when it first sees an event or a state
+    /// change. The body broadcasts [`Command::LIST_ITEM_FOCUSED`] under it
+    /// directly, because a mouse drag reaches the body through the mouse-track
+    /// capture without passing the table.
+    table_id: Option<ViewId>,
 }
 
 type Shared = Rc<RefCell<TableData>>;
@@ -371,6 +377,7 @@ impl Table {
             h_offset: 0,
             cursor: None,
             separators: Separators::default(),
+            table_id: None,
         }));
         group.insert(Box::new(TableHeader::new(size.x, data.clone())));
         let body_bounds = Rect::new(0, 1, size.x, size.y.max(1));
@@ -543,6 +550,16 @@ impl Table {
                 Some(page.max(1)),
                 Some(1),
             );
+        }
+    }
+
+    /// Record the table's id for the body's focus broadcast (ids are stamped
+    /// at insertion, so the constructor cannot).
+    fn record_id(&mut self) {
+        let id = self.group.state().id();
+        let mut d = self.data.borrow_mut();
+        if d.table_id != id {
+            d.table_id = id;
         }
     }
 
@@ -748,6 +765,7 @@ impl View for Table {
     /// when its window or dialog activates, so a table publishes even when no
     /// event ever reaches it (another control holds focus).
     fn set_state(&mut self, flag: StateFlag, enable: bool, ctx: &mut Context) {
+        self.record_id();
         self.ensure_published(ctx);
         self.group.set_state(flag, enable, ctx);
         if flag == StateFlag::Focused {
@@ -768,6 +786,7 @@ impl View for Table {
     }
 
     fn handle_event(&mut self, ev: &mut Event, ctx: &mut Context) {
+        self.record_id();
         self.ensure_published(ctx);
         match ev {
             Event::KeyDown(_) if self.eat_key => {

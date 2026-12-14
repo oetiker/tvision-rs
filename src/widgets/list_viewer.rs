@@ -366,6 +366,19 @@ pub trait ListViewer: View {
     /// file changed.
     fn on_focus_changed(&mut self, _ctx: &mut Context) {}
 
+    /// A hook that runs when a user action — a key, a mouse click or drag,
+    /// type-to-search or the scroll bar — moved the focused item. Unlike
+    /// [`Self::on_focus_changed`] it does not run for focus changes the host
+    /// makes itself (`new_list`, `set_value_ctx`, [`focus_item`]).
+    ///
+    /// Default: broadcast [`Command::LIST_ITEM_FOCUSED`] with this view's id as
+    /// `source`. A composite widget whose list is an internal part overrides it
+    /// to broadcast under its own id.
+    fn on_user_focus_moved(&mut self, ctx: &mut Context) {
+        let source = self.lv().state.id();
+        ctx.broadcast(Command::LIST_ITEM_FOCUSED, source);
+    }
+
     /// The current non-empty find query, or `None` when find mode is `Off` or
     /// the query is empty. The shared [`draw`] reads this to highlight matches;
     /// hosts read it to mirror the query elsewhere.
@@ -538,7 +551,11 @@ pub fn apply_scroll<L: ListViewer + ?Sized>(
         this.lv_mut().indent = hv;
     }
     if let Some(vv) = v {
+        // A user dragging the bar moves the focus; the steady-state write-back
+        // after a host-made focus change lands on the same index and stays silent.
+        let before = this.lv().focused;
         focus_item_num(this, vv, ctx);
+        notify_focus_moved(this, before, ctx);
     }
 }
 
@@ -708,7 +725,26 @@ fn find_after_change<L: ListViewer + ?Sized>(this: &mut L, ev: &mut Event, ctx: 
 /// call only performs mouse-down auto-select (focus the view on click), which
 /// tvision-rs relocates to `Group::route_event`. `TView::handleEvent` is a
 /// no-op for every other event class, so there is no base behavior to inherit.
+///
+/// Broadcasts [`Command::LIST_ITEM_FOCUSED`] when the event moved the focused
+/// item.
 pub fn handle_event<L: ListViewer + ?Sized>(this: &mut L, ev: &mut Event, ctx: &mut Context) {
+    let before = this.lv().focused;
+    handle_event_inner(this, ev, ctx);
+    notify_focus_moved(this, before, ctx);
+}
+
+/// Run [`ListViewer::on_user_focus_moved`] when the focused index differs from
+/// `before`. Called only on user-driven paths (events and the scroll-bar sync),
+/// never from `focus_item` itself, so host-made focus changes (`new_list`,
+/// `set_value_ctx`) stay silent.
+fn notify_focus_moved<L: ListViewer + ?Sized>(this: &mut L, before: i32, ctx: &mut Context) {
+    if this.lv().focused != before {
+        this.on_user_focus_moved(ctx);
+    }
+}
+
+fn handle_event_inner<L: ListViewer + ?Sized>(this: &mut L, ev: &mut Event, ctx: &mut Context) {
     match *ev {
         // -------------------------------------------------------------------
         // evMouseDown — first loop iteration: position + optional select, then
@@ -1249,13 +1285,26 @@ pub trait SortedSearch: ListViewer {
 /// PITFALL 2: exact sequence: save `old_value = focused` → delegate to the base
 /// [`handle_event`] → reset `search_pos = -1` if `focused` changed OR a
 /// released-focus broadcast arrived → THEN gate on `ev` still being a `KeyDown`.
+///
+/// Broadcasts [`Command::LIST_ITEM_FOCUSED`] once when the event (navigation or
+/// type-to-search) moved the focused item.
 pub fn sorted_handle_event<L: SortedSearch + ?Sized>(
     this: &mut L,
     ev: &mut Event,
     ctx: &mut Context,
 ) {
+    let before = this.lv().focused;
+    sorted_handle_event_inner(this, ev, ctx);
+    notify_focus_moved(this, before, ctx);
+}
+
+fn sorted_handle_event_inner<L: SortedSearch + ?Sized>(
+    this: &mut L,
+    ev: &mut Event,
+    ctx: &mut Context,
+) {
     let old_value = this.lv().focused;
-    handle_event(this, ev, ctx); // (1) base first
+    handle_event_inner(this, ev, ctx); // (1) base first
 
     // Find mode replaces the type-to-search prefix lookup entirely; the base
     // call above already routed any find key.
@@ -2296,6 +2345,120 @@ mod tests {
         let mut dc = DrawCtx::new(&mut buf, &theme, Rect::new(0, 0, 17, 2), Point::new(0, 0));
         splitter.draw(&mut dc);
         insta::assert_snapshot!(crate::screen::snapshot::snapshot(&buf, None));
+    }
+
+    // -- LIST_ITEM_FOCUSED ---------------------------------------------------
+
+    fn focused_broadcasts(out: &VecDeque<Event>) -> Vec<Option<ViewId>> {
+        out.iter()
+            .filter_map(|e| match e {
+                Event::Broadcast { command, source } if *command == Command::LIST_ITEM_FOCUSED => {
+                    Some(*source)
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Run one event through the shared handler and return the focus broadcasts.
+    fn run(l: &mut FakeList, mut ev: Event) -> Vec<Option<ViewId>> {
+        let mut out = VecDeque::new();
+        let mut timers = crate::timer::TimerQueue::new();
+        let mut deferred: Vec<Deferred> = vec![];
+        {
+            let mut ctx = make_ctx(&mut out, &mut timers, &mut deferred);
+            handle_event(l, &mut ev, &mut ctx);
+        }
+        focused_broadcasts(&out)
+    }
+
+    #[test]
+    fn key_nav_that_moves_focus_broadcasts_list_item_focused() {
+        let mut l = FakeList::new(Rect::new(0, 0, 10, 5), 1, items(20), None, None);
+        let id = give_id(&mut l);
+        assert_eq!(run(&mut l, key_ev(Key::Down)), vec![Some(id)]);
+        assert_eq!(l.lv.focused, 1);
+    }
+
+    #[test]
+    fn key_nav_that_does_not_move_focus_is_silent() {
+        let mut l = FakeList::new(Rect::new(0, 0, 10, 5), 1, items(20), None, None);
+        give_id(&mut l);
+        // Already on item 0: Up cannot move.
+        assert!(run(&mut l, key_ev(Key::Up)).is_empty());
+    }
+
+    /// A press-drag-release: the click and every move that changes the row
+    /// broadcast; the release (same row) does not.
+    #[test]
+    fn mouse_click_and_drag_broadcast_each_move() {
+        let mut l = FakeList::new(Rect::new(0, 0, 10, 5), 1, items(20), None, None);
+        let id = give_id(&mut l);
+        assert_eq!(
+            run(&mut l, mouse_down_at(1, 1)),
+            vec![Some(id)],
+            "click on row 1"
+        );
+        assert_eq!(
+            run(&mut l, mouse_move_at(1, 3)),
+            vec![Some(id)],
+            "drag to row 3"
+        );
+        assert!(
+            run(&mut l, mouse_move_at(2, 3)).is_empty(),
+            "same row: silent"
+        );
+        assert!(run(&mut l, mouse_up_at(2, 3)).is_empty(), "release: silent");
+        assert_eq!(l.lv.focused, 3);
+    }
+
+    /// Host-made focus changes never broadcast, so a host mirroring the focused
+    /// row cannot echo its own updates.
+    #[test]
+    fn host_focus_changes_are_silent() {
+        let mut l = FakeList::new(Rect::new(0, 0, 10, 5), 1, items(20), None, None);
+        give_id(&mut l);
+        let mut out = VecDeque::new();
+        let mut timers = crate::timer::TimerQueue::new();
+        let mut deferred: Vec<Deferred> = vec![];
+        {
+            let mut ctx = make_ctx(&mut out, &mut timers, &mut deferred);
+            focus_item_num(&mut l, 7, &mut ctx);
+            focus_item(&mut l, 2, &mut ctx);
+            apply_view_len(&mut l, 20, true, &mut ctx);
+        }
+        assert!(focused_broadcasts(&out).is_empty());
+    }
+
+    /// The scroll-bar sync broadcasts when the bar moved the focus, and stays
+    /// silent on the steady-state write-back (same index).
+    #[test]
+    fn scroll_bar_sync_broadcasts_only_on_a_move() {
+        let mut l = FakeList::new(Rect::new(0, 0, 10, 5), 1, items(20), None, None);
+        let id = give_id(&mut l);
+        let mut out = VecDeque::new();
+        let mut timers = crate::timer::TimerQueue::new();
+        let mut deferred: Vec<Deferred> = vec![];
+        {
+            let mut ctx = make_ctx(&mut out, &mut timers, &mut deferred);
+            apply_scroll(&mut l, None, Some(0), &mut ctx);
+        }
+        assert!(focused_broadcasts(&out).is_empty(), "write-back: silent");
+        {
+            let mut ctx = make_ctx(&mut out, &mut timers, &mut deferred);
+            apply_scroll(&mut l, None, Some(5), &mut ctx);
+        }
+        assert_eq!(focused_broadcasts(&out), vec![Some(id)], "bar drag");
+    }
+
+    /// Typing into the find query in `Highlight` mode does not move the focus,
+    /// so it broadcasts LIST_FIND_CHANGED only.
+    #[test]
+    fn highlight_find_typing_is_not_a_focus_move() {
+        let mut l = FakeList::new(Rect::new(0, 0, 10, 5), 1, items(20), None, None);
+        l.lv.find_mode = FindMode::Highlight;
+        give_id(&mut l);
+        assert!(run(&mut l, key_ev(Key::Char('5'))).is_empty());
     }
 
     // -- mouse-track: ListViewer ----------------------------------------------

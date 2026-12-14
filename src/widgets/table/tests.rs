@@ -540,7 +540,14 @@ fn single_mode_choice_broadcasts_list_item_selected_with_the_table_id() {
     fx.focus(true);
     let id = Some(fx.id);
     let (_, out) = fx.send(mouse_down(3, 2, true));
-    assert_eq!(out, [(Command::LIST_ITEM_SELECTED, id)]);
+    // The double-click also moved the focus to row b2.
+    assert_eq!(
+        out,
+        [
+            (Command::LIST_ITEM_FOCUSED, id),
+            (Command::LIST_ITEM_SELECTED, id)
+        ]
+    );
     assert_eq!(fx.t().focused_key(), Some(RowKey::from("b2")));
     assert_eq!(fx.key(Key::Char(' ')), [(Command::LIST_ITEM_SELECTED, id)]);
     assert!(
@@ -561,7 +568,13 @@ fn click_on_the_check_cell_toggles_and_broadcasts() {
         "click focuses"
     );
     assert_eq!(keys(fx.t().selected_keys()), ["c3"]);
-    assert_eq!(out, [(Command::TABLE_SELECTION_CHANGED, id)]);
+    assert_eq!(
+        out,
+        [
+            (Command::LIST_ITEM_FOCUSED, id),
+            (Command::TABLE_SELECTION_CHANGED, id)
+        ]
+    );
     fx.send(Event::MouseUp(MouseEvent::default()));
     fx.click(2, 3);
     assert!(fx.t().selected_keys().is_empty(), "a second click unmarks");
@@ -570,10 +583,15 @@ fn click_on_the_check_cell_toggles_and_broadcasts() {
 #[test]
 fn click_on_a_text_cell_only_focuses() {
     let mut fx = multi();
+    let id = Some(fx.id);
     let out = fx.click(10, 2);
     assert_eq!(fx.t().focused_key(), Some(RowKey::from("b2")));
     assert!(fx.t().selected_keys().is_empty());
-    assert!(out.is_empty());
+    assert_eq!(
+        out,
+        [(Command::LIST_ITEM_FOCUSED, id)],
+        "a focus move, no mark"
+    );
 }
 
 #[test]

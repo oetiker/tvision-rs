@@ -426,6 +426,22 @@ impl ListViewer for TableBody {
         }
     }
 
+    /// The user moved the focused row: broadcast [`Command::LIST_ITEM_FOCUSED`]
+    /// under the table's id, not the body's internal one. Sent directly rather
+    /// than queued, since a mouse drag or a scroll-bar sync reaches the body
+    /// without passing the table that drains the queue.
+    fn on_user_focus_moved(&mut self, ctx: &mut Context) {
+        let id = self.data.borrow().table_id;
+        match id {
+            Some(id) => ctx.broadcast(Command::LIST_ITEM_FOCUSED, Some(id)),
+            None => self
+                .data
+                .borrow_mut()
+                .pending
+                .push(Command::LIST_ITEM_FOCUSED),
+        }
+    }
+
     /// Mirror the focused display row into the shared data, so the table's
     /// `&self` accessors (`value`, `focused_key`) can read it.
     fn on_focus_changed(&mut self, _ctx: &mut Context) {

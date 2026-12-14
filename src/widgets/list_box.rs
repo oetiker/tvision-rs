@@ -843,6 +843,29 @@ mod tests {
         assert!(ev.is_nothing(), "'r' consumed");
     }
 
+    /// Type-to-search that jumps to another item broadcasts LIST_ITEM_FOCUSED
+    /// exactly once (the base nav and the search share one notification).
+    #[test]
+    fn sorted_lb_type_to_jump_broadcasts_focus_once() {
+        let (mut slb, mut out, mut timers, mut deferred) =
+            make_sorted_lb(vec!["alpha", "beta", "bravo", "charlie"]);
+        out.clear();
+        let mut ev = key_ev(Key::Char('c'));
+        {
+            let mut ctx = make_ctx(&mut out, &mut timers, &mut deferred);
+            slb.handle_event(&mut ev, &mut ctx);
+        }
+        let n = out
+            .iter()
+            .filter(|e| {
+                matches!(e, Event::Broadcast { command, source }
+                    if *command == crate::command::Command::LIST_ITEM_FOCUSED
+                        && *source == slb.state().id())
+            })
+            .count();
+        assert_eq!(n, 1);
+    }
+
     // -- SLB 2. backspace shortens ---------------------------------------------
 
     #[test]
