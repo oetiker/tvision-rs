@@ -288,6 +288,19 @@ impl Command {
     /// Listen for this broadcast in a parent view to react to item selection
     /// (e.g. open a document, populate a detail pane).
     pub const LIST_ITEM_SELECTED: Command = Command("tv.list_item_selected");
+    /// The user moved a list's focused item (broadcast); `source` is the list
+    /// viewer's `ViewId`. Emitted by the shared `ListViewer` event handling when
+    /// a key, a mouse click or drag, type-to-search or the scroll bar changes the
+    /// focused index. A focus change the host makes itself (`new_list`,
+    /// `set_value_ctx`) does not fire it, so a host can mirror the focused row
+    /// into another view without its own updates echoing back.
+    ///
+    /// A [`Table`](crate::widgets::Table) sends it with the table's id.
+    ///
+    /// Read the new position with `value()`. Mouse drags reach the list through
+    /// the mouse-track capture and bypass its owner's `handle_event`, so this
+    /// broadcast is the only way an owner learns about them.
+    pub const LIST_ITEM_FOCUSED: Command = Command("tv.list_item_focused");
     /// The find query changed (incremental find-and-highlight); `source` is the
     /// list viewer's `ViewId`. Mirrors [`SCROLL_BAR_CHANGED`](Self::SCROLL_BAR_CHANGED)'s notify-by-
     /// broadcast — a parent filters on `source` to drive an external search

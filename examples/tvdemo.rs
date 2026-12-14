@@ -136,9 +136,9 @@ impl PuzzleView {
 
     /// Find the blank tile and return its (row, col).
     fn blank_pos(&self) -> (usize, usize) {
-        for i in 0..4 {
-            for j in 0..4 {
-                if self.board[i][j] == ' ' {
+        for (i, row) in self.board.iter().enumerate() {
+            for (j, &tile) in row.iter().enumerate() {
+                if tile == ' ' {
                     return (i, j);
                 }
             }

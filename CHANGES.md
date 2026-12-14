@@ -15,6 +15,7 @@ into a dated, versioned section.
 ## [Unreleased]
 
 ### New
+- **`Command::LIST_ITEM_FOCUSED`: lists now report when the user moves the focused item.** `ListBox`, `SortedListBox`, the history and file lists and `Table` broadcast it, with the list's (or table's) id as `source`, after a key, a mouse click or drag, type-to-search or the scroll bar moves the focus. Focus changes made by the program (`new_list`, `set_value_ctx`) stay silent, so a dialog can copy the focused row into another field without its own updates echoing back; before, a mouse drag reached the list without the dialog seeing it at all. Custom list widgets can re-route it through the new `ListViewer::on_user_focus_moved` hook.
 
 ### Changed
 
