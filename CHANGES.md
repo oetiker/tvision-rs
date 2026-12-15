@@ -15,11 +15,19 @@ into a dated, versioned section.
 ## [Unreleased]
 
 ### New
-- **A `ParamText` can be changed after it is inserted into a dialog.** It now answers `as_any_mut`, so the owner can reach it with `child_mut(id)` and a downcast and call `set_text`; before, the downcast returned nothing and the new text never showed. `ParamText::text` returns the current text.
 
 ### Changed
 
 ### Fixed
+
+## 0.19.1 - 2026-12-15
+
+### New
+
+- **A `ParamText` can be changed after it is inserted into a dialog.** It now answers `as_any_mut`, so the owner can reach it with `child_mut(id)` and a downcast and call `set_text`; before, the downcast returned nothing and the new text never showed. `ParamText::text` returns the current text.
+
+### Fixed
+
 - **The shell's cursor is visible again after a program quits.** Leaving the program (normally, on a panic, on a signal, or on suspend) left the terminal cursor hidden, so the shell prompt seemed to have no cursor until `tput cnorm` or `reset`. The terminal restore now shows the cursor before it hands the screen back.
 
 ## 0.19.0 - 2026-12-14
